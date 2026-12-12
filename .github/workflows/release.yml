@@ -1,0 +1,120 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build and publish macOS release
+    runs-on: macos-26
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.package.outputs.version }}
+      sha256: ${{ steps.package.outputs.sha256 }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Package universal macOS app
+        id: package
+        shell: bash
+        run: |
+          if [[ ! "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Expected a release tag such as v1.2.3." >&2
+            exit 1
+          fi
+          version="${GITHUB_REF_NAME#v}"
+          app="build/release/arm64/Tunage.app"
+          intel_app="build/release/x86_64/Tunage.app"
+          make APP="$app" ARCH=arm64
+          make APP="$intel_app" ARCH=x86_64
+
+          binary="$app/Contents/MacOS/Tunage"
+          xcrun lipo -create "$binary" "$intel_app/Contents/MacOS/Tunage" -output build/release/Tunage
+          mv build/release/Tunage "$binary"
+          architectures=" $(xcrun lipo -archs "$binary") "
+          if [[ "$architectures" != *" arm64 "* || "$architectures" != *" x86_64 "* ]]; then
+            echo "Expected arm64 and x86_64 slices, found:$architectures" >&2
+            exit 1
+          fi
+          plutil -replace CFBundleShortVersionString -string "$version" "$app/Contents/Info.plist"
+          plutil -replace CFBundleVersion -string "$version" "$app/Contents/Info.plist"
+          codesign --force --sign - --options runtime --entitlements Entitlements.plist "$app"
+          codesign --verify --strict "$app"
+
+          ditto -c -k --keepParent "$app" build/release/Tunage.zip
+          (cd build/release && shasum -a 256 Tunage.zip > checksums.txt)
+          read -r sha256 _ < build/release/checksums.txt
+          printf 'version=%s\nsha256=%s\n' "$version" "$sha256" >> "$GITHUB_OUTPUT"
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes \
+            --notes 'Tunage is not notarized. If macOS blocks the first launch, open System Settings → Privacy & Security and click **Open Anyway** for Tunage.' \
+            build/release/Tunage.zip build/release/checksums.txt
+
+  homebrew:
+    name: Open Homebrew tap PR
+    needs: release
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out Homebrew tap
+        uses: actions/checkout@v6
+        with:
+          repository: blackmichael/homebrew-tap
+          ref: main
+          fetch-depth: 0
+          path: homebrew-tap
+          token: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
+
+      - name: Write Homebrew cask
+        env:
+          VERSION: ${{ needs.release.outputs.version }}
+          SHA256: ${{ needs.release.outputs.sha256 }}
+        run: |
+          mkdir -p homebrew-tap/Casks
+          cat > homebrew-tap/Casks/tunage.rb <<RUBY
+          cask "tunage" do
+            version "$VERSION"
+            sha256 "$SHA256"
+
+            url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/v#{version}/Tunage.zip"
+            name "Tunage"
+            desc "Spotify playback controls in the menu bar"
+            homepage "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+
+            depends_on macos: :sonoma
+
+            app "Tunage.app"
+
+            uninstall quit: "com.blackmichael.tunage"
+          end
+          RUBY
+
+      - name: Create Homebrew tap PR
+        uses: peter-evans/create-pull-request@v8
+        with:
+          path: homebrew-tap
+          add-paths: Casks/tunage.rb
+          base: main
+          branch: release/tunage-${{ needs.release.outputs.version }}
+          commit-message: Update tunage to ${{ needs.release.outputs.version }}
+          title: Update tunage to ${{ needs.release.outputs.version }}
+          body: Update the Tunage cask for [${{ github.ref_name }}](${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ github.ref_name }}).
+          delete-branch: true
+          token: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
