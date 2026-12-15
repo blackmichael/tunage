@@ -56,14 +56,18 @@ struct PlayerPopover: View {
             Divider()
 
             HStack {
-                Text("Spotify").font(.caption).foregroundStyle(.secondary)
+                Button("Open Spotify") {
+                    let workspace = NSWorkspace.shared
+                    guard let url = workspace.urlForApplication(withBundleIdentifier: Spotify.bundleID) else { return }
+                    workspace.openApplication(at: url, configuration: .init(), completionHandler: nil)
+                }
                 Spacer()
                 Button("Quit Tunage") { NSApp.terminate(nil) }
-                    .controlSize(.small)
             }
+            .controlSize(.small)
         }
-        .padding(.horizontal, inset)
-        .padding(.vertical, 8)
+        .padding([.top, .horizontal], inset)
+        .padding(.bottom, 8)
         .frame(width: width)
     }
 

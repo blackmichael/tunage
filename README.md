@@ -1,6 +1,6 @@
 # Tunage
 
-Tunage shows the current Spotify song and artist in the macOS menu bar. The popover shows album art and has controls for playback, seeking, and volume.
+Tunage shows the current Spotify song and artist in the macOS menu bar. The popover shows album art and has controls for playback, seeking, and volume. The **Open Spotify** button launches Spotify or switches to it if it is already open.
 
 ![Tunage menu bar item and popover showing Gild the Lily by Billy Strings](assets/tunage.png)
 
