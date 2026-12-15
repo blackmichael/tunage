@@ -27,6 +27,8 @@ You need Xcode or Command Line Tools with Swift 6.
 
 `make install` copies Tunage to `~/Applications`. `make run` installs and opens Tunage in one step.
 
+Run `make uninstall` to move the source-built copy to Trash. The Homebrew copy stays installed.
+
 ## Publish a release
 
 1. Add the Actions secret `HOMEBREW_TAP_GITHUB_TOKEN` to the Tunage repository. The token needs **Contents** and **Pull requests** read and write access to `blackmichael/homebrew-tap`.
